@@ -87,14 +87,10 @@ if file:
     if conf < 60:
         st.warning("Low confidence. Try a clearer, close-up photo of a single leaf.")
 
-    st.info(get_advice(classes[top]))
+        st.info(get_advice(classes[top]))
 
-    st.write("Top 3 predictions:")
-    for i in order:
-        st.progress(float(probs[i]), text=f"{pretty(classes[i])}: {probs[i]*100:.1f}%")
+        st.write("Top 3 predictions:")
+        for i in order:
+            st.progress(float(probs[i]), text=f"{pretty(classes[i])}: {probs[i]*100:.1f}%")
 
-    st.caption("This tool is a decision aid, not a replacement for expert diagnosis.")
-    for i in order:
-        st.progress(float(probs[i]), text=f"{pretty(classes[i])}: {probs[i]*100:.1f}%")
-
-    st.caption("This tool is a decision aid, not a replacement for expert diagnosis.")
+        st.caption("This tool is a decision aid, not a replacement for expert diagnosis.")
