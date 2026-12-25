@@ -4,6 +4,7 @@ import numpy as np
 import streamlit as st
 import tensorflow as tf
 from PIL import Image
+import time
 
 st.set_page_config(page_title="Plant Disease Detector", page_icon="🌿")
 
@@ -68,7 +69,9 @@ file = st.file_uploader("Choose a leaf image", type=["jpg", "jpeg", "png"])
 if file:
     pil = Image.open(file).convert("RGB")
     img = tf.cast(tf.image.resize(np.array(pil), (224, 224)), tf.uint8).numpy()
+    t0 = time.perf_counter()
     cam, probs = gradcam(img[None].astype("float32"))
+    latency = time.perf_counter() - t0
     order = np.argsort(probs)[::-1][:3]
     top = order[0]
     conf = probs[top] * 100
@@ -80,12 +83,17 @@ if file:
 
     st.subheader(f"Prediction: {pretty(classes[top])}")
     st.metric("Confidence", f"{conf:.1f}%")
+    st.caption(f"Prediction + Grad-CAM time: {latency:.2f} s")
     if conf < 60:
         st.warning("Low confidence. Try a clearer, close-up photo of a single leaf.")
 
     st.info(get_advice(classes[top]))
 
     st.write("Top 3 predictions:")
+    for i in order:
+        st.progress(float(probs[i]), text=f"{pretty(classes[i])}: {probs[i]*100:.1f}%")
+
+    st.caption("This tool is a decision aid, not a replacement for expert diagnosis.")
     for i in order:
         st.progress(float(probs[i]), text=f"{pretty(classes[i])}: {probs[i]*100:.1f}%")
 
