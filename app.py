@@ -84,13 +84,14 @@ if file:
     st.subheader(f"Prediction: {pretty(classes[top])}")
     st.metric("Confidence", f"{conf:.1f}%")
     st.caption(f"Prediction + Grad-CAM time: {latency:.2f} s")
+
     if conf < 60:
-        st.warning("Low confidence. Try a clearer, close-up photo of a single leaf.")
+           st.warning("Low confidence. Try a clearer, close-up photo of a single leaf.")
 
-        st.info(get_advice(classes[top]))
+    st.info(get_advice(classes[top]))
 
-        st.write("Top 3 predictions:")
-        for i in order:
+    st.write("Top 3 predictions:")
+    for i in order:
             st.progress(float(probs[i]), text=f"{pretty(classes[i])}: {probs[i]*100:.1f}%")
 
-        st.caption("This tool is a decision aid, not a replacement for expert diagnosis.")
+    st.caption("This tool is a decision aid, not a replacement for expert diagnosis.")
