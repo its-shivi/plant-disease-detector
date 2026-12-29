@@ -1,5 +1,9 @@
-tensorflow==2.22.1
+h5py==3.15.1
 keras==3.16.0
+ml_dtypes==0.7.0
+numpy==2.5.5
+opencv-python-headless==5.1.0.95
+pillow==13.0.0
+protobuf==7.37.1
 streamlit==1.69.0
-opencv-python-headless
-pillow
+tensorflow==2.22.1
