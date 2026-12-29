@@ -1,12 +1,28 @@
 import json
+import time
 import cv2
 import numpy as np
 import streamlit as st
 import tensorflow as tf
 from PIL import Image
-import time
 
-st.set_page_config(page_title="Plant Disease Detector", page_icon="🌿")
+st.set_page_config(page_title="LeafCheck | Plant Disease Detector",
+                   page_icon="🌿", layout="wide")
+
+st.markdown("""
+<style>
+.hero {background: linear-gradient(120deg,#14532d,#16a34a); padding: 26px 32px;
+       border-radius: 18px; color: white; margin-bottom: 18px;}
+.hero h1 {margin: 0; font-size: 2.1rem;}
+.hero p {margin: 6px 0 0; opacity: .92;}
+.card {border: 1px solid rgba(128,128,128,.3); border-radius: 16px;
+       padding: 18px 22px; margin-bottom: 12px;}
+.badge {display: inline-block; padding: 4px 12px; border-radius: 999px;
+        font-weight: 600; font-size: .85rem; color: white;}
+.big {font-size: 1.8rem; font-weight: 700; margin: 8px 0 2px;}
+.muted {opacity: .75; font-size: .92rem;}
+</style>
+""", unsafe_allow_html=True)
 
 ADVICE = {
     "healthy": "The leaf looks healthy. Keep monitoring regularly, water at the base of the plant, and keep good airflow between plants.",
@@ -62,36 +78,132 @@ def overlay(img, cam, alpha=0.4):
 def pretty(name):
     return name.replace("___", " - ").replace("__", " ").replace("_", " ")
 
-st.title("🌿 Plant Disease Detector")
-st.write("Upload a photo of a tomato, potato or pepper leaf to detect disease.")
+def crop_of(name):
+    return name.split("_")[0]
 
-file = st.file_uploader("Choose a leaf image", type=["jpg", "jpeg", "png"])
-if file:
+def confidence_level(conf):
+    if conf >= 80:
+        return "High", "#16a34a"
+    if conf >= 60:
+        return "Medium", "#d97706"
+    return "Low", "#dc2626"
+
+if "history" not in st.session_state:
+    st.session_state.history = []
+
+# ---------------- Sidebar ----------------
+with st.sidebar:
+    st.header("🌿 About LeafCheck")
+    st.write("Detects 15 leaf conditions in tomato, potato and pepper plants "
+             "using an EfficientNetB0 model trained on the PlantVillage dataset.")
+    st.metric("Test accuracy (PlantVillage)", "93.3%")
+    st.subheader("📸 Photo tips")
+    st.markdown("- One leaf, filling the frame\n"
+                "- Plain background if possible\n"
+                "- Good daylight, no hand or shadow on the leaf\n"
+                "- Sharp, not blurry")
+    with st.expander("⚠️ Limitations"):
+        st.write("The model was trained on clean lab-style photos. On cluttered "
+                 "field photos its accuracy is much lower, and its confidence "
+                 "score is not a guarantee. Use it as a decision aid only.")
+    with st.expander("Supported conditions"):
+        for c in classes:
+            st.write("• " + pretty(c))
+
+# ---------------- Header ----------------
+st.markdown("""
+<div class="hero">
+  <h1>🌿 LeafCheck</h1>
+  <p>Upload a leaf photo and get a disease prediction, a heatmap explanation
+  and a suggested action in seconds.</p>
+</div>
+""", unsafe_allow_html=True)
+
+use_cam = st.toggle("📷 Use camera instead of uploading")
+if use_cam:
+    file = st.camera_input("Take a photo of a single leaf")
+else:
+    file = st.file_uploader("Choose a leaf image (JPG or PNG)",
+                            type=["jpg", "jpeg", "png"])
+
+if file is None:
+    st.markdown("### How it works")
+    c1, c2, c3 = st.columns(3)
+    c1.markdown("**1. Add a photo**  \nUpload an image or take one with your camera.")
+    c2.markdown("**2. AI analysis**  \nThe model compares the leaf with 15 known conditions.")
+    c3.markdown("**3. Get the result**  \nSee the prediction, the heatmap and what to do next.")
+else:
     pil = Image.open(file).convert("RGB")
     img = tf.cast(tf.image.resize(np.array(pil), (224, 224)), tf.uint8).numpy()
+
     t0 = time.perf_counter()
     cam, probs = gradcam(img[None].astype("float32"))
     latency = time.perf_counter() - t0
+
     order = np.argsort(probs)[::-1][:3]
-    top = order[0]
-    conf = probs[top] * 100
+    top = int(order[0])
+    conf = float(probs[top]) * 100
+    name = classes[top]
+    level, color = confidence_level(conf)
+    healthy = "healthy" in name.lower()
 
-    c1, c2 = st.columns(2)
-    c1.image(img, caption="Uploaded leaf", width="stretch")
-    c2.image(overlay(img, cam), caption="Grad-CAM: where the model looked",
-             width="stretch")
+    key = (getattr(file, "name", "photo"), len(file.getvalue()))
+    if st.session_state.get("last_key") != key:
+        st.session_state.last_key = key
+        st.session_state.history.insert(0, f"{pretty(name)} ({conf:.0f}%)")
+        st.session_state.history = st.session_state.history[:6]
 
-    st.subheader(f"Prediction: {pretty(classes[top])}")
-    st.metric("Confidence", f"{conf:.1f}%")
-    st.caption(f"Prediction + Grad-CAM time: {latency:.2f} s")
+    left, right = st.columns([1, 1.2], gap="large")
+    with left:
+        st.image(img, caption="Your photo", width="stretch")
+    with right:
+        status = "✅ Looks healthy" if healthy else "⚠️ Disease detected"
+        st.markdown(f"""
+        <div class="card">
+          <span class="badge" style="background:{color}">{level} confidence · {conf:.1f}%</span>
+          <div class="big">{pretty(name)}</div>
+          <div class="muted">Crop: {crop_of(name)} &nbsp;·&nbsp; {status}</div>
+        </div>
+        """, unsafe_allow_html=True)
+        st.progress(min(conf / 100, 1.0))
+        if conf < 60:
+            st.warning("Low confidence. Try a clearer, close-up photo of a single leaf.")
+        st.info("💡 " + get_advice(name))
 
-    if conf < 60:
-           st.warning("Low confidence. Try a clearer, close-up photo of a single leaf.")
+        report = (
+            "LeafCheck result\n"
+            f"Prediction: {pretty(name)}\n"
+            f"Crop: {crop_of(name)}\n"
+            f"Confidence: {conf:.1f}% ({level})\n"
+            f"Suggested action: {get_advice(name)}\n"
+            "Top 3: " + "; ".join(f"{pretty(classes[i])} {probs[i]*100:.1f}%" for i in order) + "\n"
+            "Note: this tool is a decision aid, not a replacement for expert diagnosis.\n"
+        )
+        st.download_button("⬇️ Download result (.txt)", report,
+                           file_name="leafcheck_result.txt")
 
-    st.info(get_advice(classes[top]))
-
-    st.write("Top 3 predictions:")
-    for i in order:
+    t1, t2, t3 = st.tabs(["🔥 Heatmap (Grad-CAM)", "📊 Top 3 predictions", "⚙️ Technical details"])
+    with t1:
+        h1, h2 = st.columns(2)
+        h1.image(img, caption="Original", width="stretch")
+        h2.image(overlay(img, cam), caption="Where the model looked", width="stretch")
+        st.caption("Red and yellow areas influenced the prediction most. The heatmap "
+                   "shows what the model used, not proof that the diagnosis is correct.")
+    with t2:
+        for i in order:
             st.progress(float(probs[i]), text=f"{pretty(classes[i])}: {probs[i]*100:.1f}%")
+    with t3:
+        m1, m2, m3 = st.columns(3)
+        m1.metric("Prediction + Grad-CAM time", f"{latency:.2f} s")
+        m2.metric("Model input size", "224 × 224")
+        m3.metric("Classes", len(classes))
 
-    st.caption("This tool is a decision aid, not a replacement for expert diagnosis.")
+with st.sidebar:
+    st.subheader("🕘 Recent predictions")
+    if st.session_state.history:
+        for item in st.session_state.history:
+            st.write("• " + item)
+    else:
+        st.caption("Nothing yet.")
+
+st.caption("This tool is a decision aid, not a replacement for expert diagnosis.")
